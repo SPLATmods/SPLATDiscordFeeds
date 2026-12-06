@@ -2,7 +2,8 @@
   "youtube": {
     "channel_id": "UCIDLx6mVrr-UGljMakfLzHA",
     "message": "🎥 **New video!** {title}\n{url}",
-    "shorts_message": "📱 **New Short!** {title}\n{url}"
+    "shorts_message": "📱 **New Short!** {title}\n{url}",
+    "live_message": "🔴 **SPLAT is live!** {title}\n{url}"
   },
   "workshop_mods": [
     {

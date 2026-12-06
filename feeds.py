@@ -163,11 +163,97 @@ def is_youtube_short(video_id):
         return False
 
 
+VIDEO_DETAILS_RE = re.compile(r'"videoDetails":\{"videoId":"([\w-]{11})","title":"((?:[^"\\]|\\.)*)"')
+
+
+def youtube_page_status(html_text):
+    """Read a YouTube watch/live page -> (video_id, title, status).
+
+    status is "live", "upcoming" or "none". Returns (None, None, "none") if the
+    page doesn't show a video (e.g. /live when the channel isn't streaming).
+    """
+    m = VIDEO_DETAILS_RE.search(html_text)
+    if not m:
+        return None, None, "none"
+    vid = m.group(1)
+    try:
+        title = json.loads('"' + m.group(2) + '"')
+    except ValueError:
+        title = m.group(2)
+    details = html_text[m.start(): m.start() + 8000]
+    if re.search(r'"isUpcoming":true', details):
+        return vid, title, "upcoming"
+    if re.search(r'"isLive":true', details):
+        return vid, title, "live"
+    return vid, title, "none"
+
+
+def youtube_get(url):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cookie": "CONSENT=YES+1; SOCS=CAI",   # skip the EU cookie-consent page
+    })
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def video_live_status(video_id):
+    try:
+        _, _, status = youtube_page_status(youtube_get(f"https://www.youtube.com/watch?v={video_id}"))
+        return status
+    except Exception as e:
+        log(f"YouTube: live check failed for {video_id} ({e}); treating as a normal upload")
+        return "none"
+
+
+def post_youtube(webhook, content, dry_run):
+    if dry_run:
+        print(json.dumps({"content": content}, indent=2, ensure_ascii=False))
+        return True
+    if not webhook:
+        log("YouTube: DISCORD_WEBHOOK_UPLOADS is not set, skipping post")
+        return False
+    allowed = {"parse": ["everyone"]} if "@everyone" in content or "@here" in content else {"parse": []}
+    return post_to_discord(webhook, {"content": content, "allowed_mentions": allowed})
+
+
 def check_youtube(cfg, state, webhook, dry_run):
     yt = cfg.get("youtube") or {}
     channel_id = yt.get("channel_id")
     if not channel_id:
         return
+    yt_state = state.setdefault("youtube", {})
+    live_template = yt.get("live_message", "🔴 **SPLAT is live!** {title}\n{url}")
+    live_posted = yt_state.setdefault("live_posted", [])
+
+    def mark_seen(ids):
+        yt_state["seen_ids"] = list(dict.fromkeys(list(ids) + yt_state.get("seen_ids", [])))[:200]
+
+    def announce_live(vid, title):
+        if vid in live_posted:
+            return True
+        content = live_template.format(title=title, url=f"https://youtu.be/{vid}")
+        log(f"YouTube: LIVE {vid} - {title}")
+        ok = post_youtube(webhook, content, dry_run)
+        if ok:
+            live_posted.insert(0, vid)
+            del live_posted[50:]
+            mark_seen([vid])   # don't post the replay again later as a "new video"
+        return ok
+
+    # 1) Live check: youtube.com/channel/<id>/live shows the stream while it's on.
+    if yt_state.get("initialized") and yt.get("announce_live", True):
+        try:
+            vid, title, status = youtube_page_status(youtube_get(f"https://www.youtube.com/channel/{channel_id}/live"))
+            if status == "live":
+                announce_live(vid, title)
+            else:
+                log("YouTube: not live right now")
+        except Exception as e:
+            log(f"YouTube: could not check live status ({e}); will try again next run")
+
+    # 2) New uploads from the channel feed.
     feed_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
     try:
         videos = parse_youtube_feed(http_get(feed_url))
@@ -175,7 +261,6 @@ def check_youtube(cfg, state, webhook, dry_run):
         log(f"YouTube: could not read feed ({e}); will try again next run")
         return
 
-    yt_state = state.setdefault("youtube", {})
     seen = set(yt_state.get("seen_ids", []))
 
     if not yt_state.get("initialized"):
@@ -194,6 +279,15 @@ def check_youtube(cfg, state, webhook, dry_run):
     short_template = yt.get("shorts_message", "📱 **New Short!** {title}\n{url}")
     posted_ids = []
     for v in reversed(new[:MAX_POSTS_PER_SOURCE]):  # oldest first
+        status = video_live_status(v["id"])
+        if status == "upcoming":
+            log(f"YouTube: {v['id']} is a scheduled stream, will announce when it goes live")
+            continue  # not marked seen; picked up again when live
+        if status == "live":
+            if announce_live(v["id"], v["title"]):
+                posted_ids.append(v["id"])
+                continue
+            break
         if is_youtube_short(v["id"]):
             kind = "Short"
             content = short_template.format(title=v["title"], url=f"https://youtube.com/shorts/{v['id']}")
@@ -201,18 +295,10 @@ def check_youtube(cfg, state, webhook, dry_run):
             kind = "video"
             content = video_template.format(title=v["title"], url=f"https://youtu.be/{v['id']}")
         log(f"YouTube: new {kind} {v['id']} - {v['title']}")
-        if dry_run:
-            print(json.dumps({"content": content}, indent=2, ensure_ascii=False))
-            ok = True
-        elif not webhook:
+        if not webhook and not dry_run:
             log("YouTube: DISCORD_WEBHOOK_UPLOADS is not set, skipping post")
             return
-        else:
-            ok = post_to_discord(webhook, {
-                "content": content,
-                "allowed_mentions": {"parse": []},
-            })
-        if ok:
+        if post_youtube(webhook, content, dry_run):
             posted_ids.append(v["id"])
         else:
             break  # stop; unposted videos will be retried next run
@@ -220,7 +306,7 @@ def check_youtube(cfg, state, webhook, dry_run):
     # Mark posted ones as seen. If we hit the safety cap, mark the rest seen too
     # so a flood of old videos never gets posted.
     skipped = [v["id"] for v in new[MAX_POSTS_PER_SOURCE:]]
-    yt_state["seen_ids"] = list(dict.fromkeys(posted_ids + skipped + yt_state.get("seen_ids", [])))[:200]
+    mark_seen(posted_ids + skipped)
 
 
 # --------------------------------------------------------------------------- #

@@ -24,6 +24,7 @@ assert [x["id"] for x in v] == ["BBB", "AAA"] and v[0]["title"] == "Newest & bes
 # end-to-end flow with fake network + fake discord
 posts = []
 feeds.is_youtube_short = lambda vid: vid == "CCC"
+feeds.youtube_get = lambda url: ""
 feeds.post_to_discord = lambda url, p: posts.append((url, p)) or True
 pages = {"yt": feed, "steam": html_text}
 feeds.http_get = lambda url, timeout=30: pages["yt"] if "youtube" in url else pages["steam"]
@@ -79,3 +80,37 @@ def flaky(url, timeout=30):
 feeds.http_get = flaky; feeds.time.sleep = lambda s: None
 assert feeds.fetch_changelog_page("https://x") == "<html></html>"
 print("API GATING + RETRY TESTS PASSED")
+
+
+# ---- live streams ----
+LIVE_PAGE = 'x"videoDetails":{"videoId":"LIVE0000001","title":"Late night \\"Nasdara\\" run","lengthSeconds":"0","isLive":true,"keywords":[]}x'
+UPCOMING_PAGE = 'x"videoDetails":{"videoId":"SCHED000001","title":"Sunday stream","isUpcoming":true}x'
+assert feeds.youtube_page_status(LIVE_PAGE) == ("LIVE0000001", 'Late night "Nasdara" run', "live")
+assert feeds.youtube_page_status(UPCOMING_PAGE)[2] == "upcoming"
+assert feeds.youtube_page_status("<html>channel page</html>") == (None, None, "none")
+assert feeds.youtube_page_status('"videoDetails":{"videoId":"NORMAL00001","title":"x","lengthSeconds":"60"}')[2] == "none"
+
+posts.clear()
+feeds.http_get = lambda url, timeout=30: pages["yt"]
+st = {"youtube": {"initialized": True, "seen_ids": ["AAA", "BBB", "CCC"]}}
+cfgl = {"youtube": {"channel_id": "UCx"}}
+pagemap = {"/live": LIVE_PAGE}
+feeds.youtube_get = lambda url: next((v for k, v in pagemap.items() if k in url), "")
+feeds.check_youtube(cfgl, st, "W1", False)
+assert len(posts) == 1 and posts[0][1]["content"].startswith("🔴 **SPLAT is live!** Late night") and "youtu.be/LIVE0000001" in posts[0][1]["content"], posts
+feeds.check_youtube(cfgl, st, "W1", False)        # still live -> no repeat
+assert len(posts) == 1
+# stream ends; replay appears in the feed -> not posted again
+pagemap = {}
+pages["yt"] = pages["yt"].replace("<entry>", '<entry><yt:videoId>LIVE0000001</yt:videoId><title>Late night run</title><published>2026-12-06T00:00:00+00:00</published></entry><entry>', 1)
+feeds.check_youtube(cfgl, st, "W1", False)
+assert len(posts) == 1, posts
+# scheduled stream shows in feed -> skipped until live
+pages["yt"] = pages["yt"].replace("<entry>", '<entry><yt:videoId>SCHED000001</yt:videoId><title>Sunday stream</title><published>2026-12-07T00:00:00+00:00</published></entry><entry>', 1)
+pagemap = {"watch?v=SCHED000001": UPCOMING_PAGE}
+feeds.check_youtube(cfgl, st, "W1", False)
+assert len(posts) == 1 and "SCHED000001" not in st["youtube"]["seen_ids"]
+pagemap = {"watch?v=SCHED000001": UPCOMING_PAGE.replace('"isUpcoming":true', '"isLive":true')}
+feeds.check_youtube(cfgl, st, "W1", False)
+assert len(posts) == 2 and "🔴" in posts[1][1]["content"] and "SCHED000001" in st["youtube"]["seen_ids"], posts
+print("LIVE TESTS PASSED")

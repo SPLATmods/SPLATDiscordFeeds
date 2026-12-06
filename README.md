@@ -2,7 +2,7 @@
 
 Posts to the SPLAT Discord automatically:
 
-- **New YouTube uploads** → `#new-uploads`
+- **New YouTube uploads, Shorts and live streams** → `#new-uploads`
 - **Steam Workshop change notes** for each mod → `#changelog`
 
 It runs on GitHub Actions every 15 minutes, for free (public repo). It remembers what it has already posted in `state.json`, so nothing gets posted twice. On the very first run it only *remembers* your existing videos and updates; it starts posting from the next new one.
@@ -30,7 +30,7 @@ Its existing change notes are skipped; only updates after that point get posted.
 
 ## Changing how posts look
 
-- YouTube message: `youtube.message` in `config.json` (`{title}` and `{url}` get filled in).
+- YouTube messages: `youtube.message` (videos), `youtube.shorts_message` (Shorts) and `youtube.live_message` (going live) in `config.json` (`{title}` and `{url}` get filled in). Add `@everyone` to a message to ping the server. Set `"announce_live": false` to turn live posts off.
 - Changelog embed colour: `changelog_color` (hex), or `"color"` on a single mod.
 
 ## Notes
