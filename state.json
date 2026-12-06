@@ -16,6 +16,7 @@
   },
   "youtube": {
     "initialized": true,
+    "live_posted": [],
     "seen_ids": [
       "OJCijYOypaU",
       "LfpDsL2kz_0",
