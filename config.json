@@ -47,5 +47,35 @@
       "webhook_env": "DISCORD_WEBHOOK_WATCH"
     }
   ],
-  "changelog_color": "E67E22"
+  "changelog_color": "E67E22",
+  "watch_keywords": [
+    "breaking",
+    "renamed",
+    "rename",
+    "removed",
+    "deprecat",
+    "classname",
+    "class name",
+    "inventory slot",
+    "proxy",
+    "modded class",
+    "override",
+    "api",
+    "compatib",
+    "requires",
+    "dependency",
+    "update your",
+    "rework",
+    "refactor",
+    "restructur",
+    "wipe",
+    "types.xml",
+    "animation",
+    "anim graph",
+    "animgraph",
+    "animation graph",
+    "anims",
+    "animset",
+    "animation system"
+  ]
 }
