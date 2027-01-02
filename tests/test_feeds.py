@@ -114,3 +114,23 @@ pagemap = {"watch?v=SCHED000001": UPCOMING_PAGE.replace('"isUpcoming":true', '"i
 feeds.check_youtube(cfgl, st, "W1", False)
 assert len(posts) == 2 and "🔴" in posts[1][1]["content"] and "SCHED000001" in st["youtube"]["seen_ids"], posts
 print("LIVE TESTS PASSED")
+
+# ---- watched mods: own webhook + keyword flags ----
+import os
+posts.clear()
+os.environ["DISCORD_WEBHOOK_WATCH"] = "WWATCH"
+feeds.get_workshop_update_times = lambda ids: {}
+watch_html = html_text.replace('<div class="detailBox', '<div class="changelog headline">Update: Jan 2</div><p id="1799000000">Renamed the ClassName of the M4 and removed old proxy<br></p><div class="commentsLink"></div><div class="detailBox', 1)
+feeds.http_get = lambda url, timeout=30: watch_html
+cfgw = {"workshop_mods": [{"id": "555", "name": "Mortys Weapons", "watch": True, "webhook_env": "DISCORD_WEBHOOK_WATCH"}]}
+stw = {"workshop": {"555": {"last_ts": 1794246276}}}
+feeds.check_workshop(cfgw, stw, "WCHANGELOG", False)
+assert len(posts) == 1 and posts[0][0] == "WWATCH", posts
+emb = posts[0][1]["embeds"][0]
+assert emb["title"].startswith("👀 Mortys Weapons") and emb["fields"][0]["name"].startswith("⚠️") and "renamed" in emb["fields"][0]["value"], emb
+# webhook missing -> held, not lost
+del os.environ["DISCORD_WEBHOOK_WATCH"]; posts.clear()
+stw2 = {"workshop": {"555": {"last_ts": 1794246276}}}
+feeds.check_workshop(cfgw, stw2, "WCHANGELOG", False)
+assert posts == [] and stw2["workshop"]["555"]["last_ts"] == 1794246276
+print("WATCH TESTS PASSED")

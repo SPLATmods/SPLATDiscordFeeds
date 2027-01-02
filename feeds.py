@@ -427,6 +427,18 @@ def fetch_changelog_page(url):
             raise
 
 
+DEFAULT_WATCH_KEYWORDS = [
+    "breaking", "renamed", "rename", "removed", "deprecat", "classname", "class name",
+    "inventory slot", "proxy", "modded class", "override", "api", "compatib", "requires",
+    "dependency", "update your", "rework", "refactor", "restructur", "wipe", "types.xml",
+]
+
+
+def flag_keywords(notes, keywords):
+    low = (notes or "").lower()
+    return [k for k in keywords if k.lower() in low]
+
+
 def check_workshop(cfg, state, webhook, dry_run):
     mods = [m for m in (cfg.get("workshop_mods") or []) if str(m.get("id", "")).strip().isdigit()]
     for m in cfg.get("workshop_mods") or []:
@@ -478,27 +490,44 @@ def check_workshop(cfg, state, webhook, dry_run):
         new = [e for e in entries if e["ts"] > last_ts]
         if not new:
             log(f"Workshop {name}: no new change notes on page (newest: {newest} {entries[0]['headline']}; last posted: {last_ts}; API updated: {api_updated})")
+        watch = bool(mod.get("watch"))
+        if mod.get("webhook_env"):
+            mod_webhook = os.environ.get(mod["webhook_env"], "").strip()
+            webhook_name = mod["webhook_env"]
+        else:
+            mod_webhook, webhook_name = webhook, "DISCORD_WEBHOOK_CHANGELOG"
         all_posted = True
         for e in list(reversed(new[:MAX_POSTS_PER_SOURCE])):  # oldest first
             notes = e["notes"] or "*(No change notes were written for this update.)*"
             embed = {
-                "title": f"🛠️ {name} updated",
+                "title": f"{'👀' if watch else '🛠️'} {name} updated",
                 "url": url,
                 "description": truncate(notes, EMBED_DESC_LIMIT),
                 "color": int(str(mod.get("color", cfg.get("changelog_color", "E67E22"))).lstrip("#"), 16),
                 "timestamp": datetime.fromtimestamp(e["ts"], tz=timezone.utc).isoformat(),
                 "footer": {"text": "Steam Workshop change notes"},
             }
+            if watch:
+                hits = flag_keywords(e["notes"], cfg.get("watch_keywords") or DEFAULT_WATCH_KEYWORDS)
+                if hits:
+                    embed["color"] = 0xE74C3C
+                    embed["fields"] = [{"name": "⚠️ Worth checking",
+                                        "value": "Mentions: " + ", ".join(hits[:12]), "inline": False}]
+                else:
+                    embed["color"] = 0x95A5A6
+                    embed["fields"] = [{"name": "Looks minor",
+                                        "value": "No risky keywords found. Skim the notes to be sure.", "inline": False}]
             payload = {"embeds": [embed], "allowed_mentions": {"parse": []}}
             log(f"Workshop {name}: new update {e['ts']} ({e['headline']})")
             if dry_run:
                 print(json.dumps(payload, indent=2, ensure_ascii=False))
                 ok = True
-            elif not webhook:
-                log("Workshop: DISCORD_WEBHOOK_CHANGELOG is not set, skipping post")
-                return
+            elif not mod_webhook:
+                log(f"Workshop {name}: {webhook_name} is not set, skipping post")
+                all_posted = False
+                break
             else:
-                ok = post_to_discord(webhook, payload)
+                ok = post_to_discord(mod_webhook, payload)
             if not ok:
                 all_posted = False
                 break

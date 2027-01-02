@@ -25,6 +25,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_UPLOADS: ${{ secrets.DISCORD_WEBHOOK_UPLOADS }}
           DISCORD_WEBHOOK_CHANGELOG: ${{ secrets.DISCORD_WEBHOOK_CHANGELOG }}
+          DISCORD_WEBHOOK_WATCH: ${{ secrets.DISCORD_WEBHOOK_WATCH }}
         run: python3 feeds.py
 
       - name: Save what was posted

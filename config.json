@@ -21,6 +21,30 @@
     {
       "name": "SPLATSki",
       "id": "3863207609"
+    },
+    {
+      "name": "Survivor Animations",
+      "id": "2918418331",
+      "watch": true,
+      "webhook_env": "DISCORD_WEBHOOK_WATCH"
+    },
+    {
+      "name": "Mortys Weapons",
+      "id": "2155726353",
+      "watch": true,
+      "webhook_env": "DISCORD_WEBHOOK_WATCH"
+    },
+    {
+      "name": "Expansion Vehicles",
+      "id": "2291785437",
+      "watch": true,
+      "webhook_env": "DISCORD_WEBHOOK_WATCH"
+    },
+    {
+      "name": "Expansion Animations",
+      "id": "2793893086",
+      "watch": true,
+      "webhook_env": "DISCORD_WEBHOOK_WATCH"
     }
   ],
   "changelog_color": "E67E22"
